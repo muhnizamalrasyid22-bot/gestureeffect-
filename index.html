@@ -1,0 +1,349 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gesture Camera Effects V2</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+#camera {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(-1);
+}
+
+#effects {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#start {
+  position: absolute;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 15px 27px;
+  color: white;
+  background: rgba(30,30,30,.8);
+  border: 1px solid #777;
+  border-radius: 30px;
+  font-size: 16px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* HUJAN */
+.drop {
+  position: absolute;
+  top: -35px;
+  width: 2px;
+  height: 25px;
+  border-radius: 5px;
+  background: linear-gradient(
+    transparent,
+    rgba(180,225,255,.95)
+  );
+  box-shadow: 0 0 5px #8bdcff;
+  animation: rainFall linear forwards;
+}
+
+@keyframes rainFall {
+  to {
+    transform: translateY(110vh);
+    opacity: .1;
+  }
+}
+
+/* LOVE BERGAYA APPLE */
+.heart {
+  position: absolute;
+  width: 27px;
+  height: 27px;
+  background: linear-gradient(
+    145deg,
+    #ff9ab7,
+    #ff174d 55%,
+    #b90035
+  );
+  transform: rotate(-45deg);
+  filter: drop-shadow(0 0 7px rgba(255,40,100,.8));
+  animation: heartMove 2.4s ease-out forwards;
+}
+
+.heart::before,
+.heart::after {
+  content: "";
+  position: absolute;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.heart::before {
+  top: -13px;
+  left: 0;
+}
+
+.heart::after {
+  left: 13px;
+  top: 0;
+}
+
+@keyframes heartMove {
+  0% {
+    opacity: 0;
+    scale: .3;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -180px;
+    scale: 1.2;
+  }
+}
+
+/* DISCO */
+#disco {
+  position: absolute;
+  inset: -20%;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 10% 20%, rgba(255,0,120,.65), transparent 30%),
+    radial-gradient(ellipse at 90% 20%, rgba(0,180,255,.65), transparent 30%),
+    radial-gradient(ellipse at 50% 90%, rgba(150,0,255,.65), transparent 35%),
+    radial-gradient(ellipse at 70% 60%, rgba(0,255,140,.4), transparent 30%);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+
+#disco.active {
+  opacity: 1;
+  animation: discoLights .7s infinite alternate;
+}
+
+@keyframes discoLights {
+  0% {
+    filter: hue-rotate(0deg) brightness(1);
+    transform: rotate(-3deg) scale(1);
+  }
+  100% {
+    filter: hue-rotate(140deg) brightness(1.8);
+    transform: rotate(3deg) scale(1.1);
+  }
+}
+</style>
+</head>
+
+<body>
+
+<video id="camera" autoplay playsinline muted></video>
+
+<div id="disco"></div>
+<div id="effects"></div>
+
+<button id="start">📷 Mulai Kamera</button>
+
+<script type="module">
+import {
+  FilesetResolver,
+  HandLandmarker
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const video = document.getElementById("camera");
+const effects = document.getElementById("effects");
+const disco = document.getElementById("disco");
+const start = document.getElementById("start");
+
+let detector;
+let gestureNow = "";
+let lastSpawn = 0;
+let active = false;
+
+const distance = (a,b) =>
+  Math.hypot(a.x-b.x, a.y-b.y);
+
+function makeRain() {
+  const el = document.createElement("div");
+  el.className = "drop";
+  el.style.left = Math.random()*100 + "%";
+  el.style.animationDuration = (.55 + Math.random()*.7) + "s";
+  effects.appendChild(el);
+  setTimeout(() => el.remove(), 1500);
+}
+
+function makeHeart(x,y) {
+  const el = document.createElement("div");
+  el.className = "heart";
+  el.style.left = (x + Math.random()*10 - 5) + "%";
+  el.style.top = (y + Math.random()*10 - 5) + "%";
+  effects.appendChild(el);
+  setTimeout(() => el.remove(), 2500);
+}
+
+function fingerUp(hand, tip, pip) {
+  return hand[tip].y < hand[pip].y;
+}
+
+function detectGesture(hands) {
+  if (!hands.length) return { type: "", x: 50, y: 50 };
+
+  // HEART HANDS: dua tangan membentuk hati
+  if (hands.length >= 2) {
+    const a = hands[0];
+    const b = hands[1];
+
+    const indexDistance = distance(a[8], b[8]);
+    const thumbDistance = distance(a[4], b[4]);
+
+    if (indexDistance < .25 && thumbDistance < .25) {
+      return {
+        type: "love",
+        x: (1 - (a[8].x+b[8].x)/2)*100,
+        y: ((a[8].y+b[8].y)/2)*100
+      };
+    }
+  }
+
+  const h = hands[0];
+
+  const index = fingerUp(h, 8, 6);
+  const middle = fingerUp(h, 12, 10);
+  const ring = fingerUp(h, 16, 14);
+  const pinky = fingerUp(h, 20, 18);
+
+  // ROCK ON
+  if (index && !middle && !ring && pinky) {
+    return { type: "rock" };
+  }
+
+  // THUMBS DOWN
+  const thumbDown =
+    h[4].y > h[3].y &&
+    !index && !middle && !ring && !pinky;
+
+  if (thumbDown) {
+    return { type: "dislike" };
+  }
+
+  return { type: "" };
+}
+
+function clearEffects() {
+  effects.innerHTML = "";
+  disco.classList.remove("active");
+}
+
+function animate() {
+  if (!active || video.readyState < 2) {
+    requestAnimationFrame(animate);
+    return;
+  }
+
+  const result = detector.detectForVideo(
+    video,
+    performance.now()
+  );
+
+  const hands = result.landmarks || [];
+  const detected = detectGesture(hands);
+  const gesture = detected.type;
+
+  if (gesture !== gestureNow) {
+    gestureNow = gesture;
+    clearEffects();
+  }
+
+  const now = performance.now();
+
+  if (gesture === "dislike" && now-lastSpawn > 35) {
+    makeRain();
+    lastSpawn = now;
+  }
+
+  if (gesture === "love" && now-lastSpawn > 140) {
+    makeHeart(detected.x || 50, detected.y || 50);
+    makeHeart(detected.x || 50, detected.y || 50);
+    lastSpawn = now;
+  }
+
+  if (gesture === "rock") {
+    disco.classList.add("active");
+  }
+
+  requestAnimationFrame(animate);
+}
+
+start.addEventListener("click", async () => {
+  try {
+    start.textContent = "Memuat kamera...";
+
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+
+    detector = await HandLandmarker.createFromOptions(
+      vision,
+      {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 2
+      }
+    );
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "user",
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    });
+
+    video.srcObject = stream;
+    await video.play();
+
+    active = true;
+    start.classList.add("hidden");
+    animate();
+
+  } catch (error) {
+    console.error(error);
+    start.textContent = "Kamera gagal dibuka - coba lagi";
+  }
+});
+</script>
+
+</body>
+  </html>
+  
